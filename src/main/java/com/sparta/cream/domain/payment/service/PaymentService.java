@@ -49,6 +49,7 @@ import lombok.RequiredArgsConstructor;
  * @author 변채주
  * @version 1.0
  * @since 2026. 01. 26.
+ *
  */
 @Service
 @RequiredArgsConstructor
@@ -77,6 +78,9 @@ public class PaymentService {
 	 */
 	@Transactional
 	public CreatePaymentResponse prepare(Long tradeId, Long userId) {
+		if (paymentRepository.existsByTradeIdAndStatus(tradeId, PaymentStatus.PAID_SUCCESS)) {
+			throw new BusinessException(PaymentErrorCode.PAYMENT_ALREADY_PAID);
+		}
 
 		Optional<Payment> existingPayment = paymentRepository.findReadyPaymentByUserIdAndTradeIdAndStatus(userId, tradeId, PaymentStatus.READY);
 
@@ -137,7 +141,7 @@ public class PaymentService {
 	 * @return 결제 완료 응답 DTO
 	 * @throws BusinessException 결제 검증 실패, 금액 불일치, PortOne API 오류 발생 시
 	 */
-	@Transactional
+	@Transactional(noRollbackFor = BusinessException.class)
 	public CompletePaymentResponse complete(Long paymentId, CompletePaymentRequest request, Long userId) {
 		Payment payment = findById(paymentId);
 
@@ -149,15 +153,15 @@ public class PaymentService {
 			throw new BusinessException(PaymentErrorCode.PAYMENT_VERIFICATION_FAILED);
 		}
 
+		PaymentHistory pendingHistory = payment.changeStatus(payment.getStatus(), PaymentStatus.PENDING);
+		paymentHistoryRepository.save(pendingHistory);
+
 		try {
-			payment.changeStatus(payment.getStatus(), PaymentStatus.PENDING);
-
 			PortOnePaymentResponse body = portOneApiClient.getPayment(request.getMerchantUid());
-			BigDecimal total = new BigDecimal(body.getAmount().getTotal());
-
 			if (body == null) {
 				throw new BusinessException(PaymentErrorCode.PORTONE_API_ERROR);
 			}
+			BigDecimal total = new BigDecimal(body.getAmount().getTotal());
 
 			if (payment.getAmount().compareTo(total) != 0) {
 				throw new BusinessException(PaymentErrorCode.PAYMENT_PRICE_MISMATCH);
@@ -175,11 +179,12 @@ public class PaymentService {
 				payment.getId()
 			));
 
-
 			return new CompletePaymentResponse(payment.getImpUid(), payment.getStatus().toString(),
 				payment.getPaidAt());
 
 		} catch (RestClientException e) {
+			PaymentHistory failHistory = payment.changeStatus(PaymentStatus.PENDING, PaymentStatus.PAID_FAIL);
+			paymentHistoryRepository.save(failHistory);
 			throw new BusinessException(PaymentErrorCode.PAYMENT_VERIFICATION_FAILED);
 		}
 	}

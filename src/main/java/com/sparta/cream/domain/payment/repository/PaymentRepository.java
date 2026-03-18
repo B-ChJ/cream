@@ -33,5 +33,7 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
 		+ "WHERE u.id = :userId AND t.id = :tradeId AND p.status = :status")
 	Optional<Payment> findReadyPaymentByUserIdAndTradeIdAndStatus(Long userId, Long tradeId, PaymentStatus status);
 
+	boolean existsByTradeIdAndStatus(Long tradeId, PaymentStatus status);
+
 }
 
