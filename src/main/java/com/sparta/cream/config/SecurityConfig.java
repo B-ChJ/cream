@@ -72,7 +72,7 @@ public class SecurityConfig {
 						.accessDeniedHandler(securityErrorHandlers))
 				.authorizeHttpRequests(auth -> auth
 						.requestMatchers("/v1/auth/signup", "/v1/auth/login", "/v1/auth/reissue",
-								"/v1/admin/**")
+								"/v1/admin/**", "/v1/payments/webhook")
 						.permitAll()
 						.requestMatchers("/v1/products/**").permitAll()
 						.requestMatchers(org.springframework.http.HttpMethod.GET, "/v1/bids").permitAll()

@@ -35,5 +35,7 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
 
 	boolean existsByTradeIdAndStatus(Long tradeId, PaymentStatus status);
 
+	Optional<Payment> findByMerchantUid(String merchantUid);
+
 }
 

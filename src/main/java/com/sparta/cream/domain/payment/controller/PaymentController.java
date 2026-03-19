@@ -11,10 +11,14 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sparta.cream.client.PortOneWebhookVerifier;
 import com.sparta.cream.config.PortOneConfig;
+import com.sparta.cream.domain.payment.dto.portone.PortOneWebhookRequest;
 import com.sparta.cream.domain.payment.dto.request.CompletePaymentRequest;
 import com.sparta.cream.domain.payment.dto.request.CreatePaymentRequest;
 import com.sparta.cream.domain.payment.dto.request.RefundPaymentRequest;
@@ -47,6 +51,8 @@ public class PaymentController {
 
 	private final PaymentService paymentService;
 	private final PortOneConfig portOneConfig;
+	private final PortOneWebhookVerifier webhookVerifier;
+	private final ObjectMapper objectMapper;
 
 	/**
 	 * 프론트엔드 결제창 호출에 필요한 환경 설정 정보를 조회합니다.
@@ -110,6 +116,34 @@ public class PaymentController {
 		@AuthenticationPrincipal CustomUserDetails user) {
 		RefundPaymentResponse response = paymentService.refund(paymentId, request, user.getId());
 		return ResponseEntity.ok(response);
+	}
+
+	/**
+	 * PortOne 웹훅을 수신하여 결제 상태를 복구합니다.
+	 * <p>
+	 * Svix 기반 서명 검증 후 PAID_FAIL 상태를 자동 복구합니다.
+	 * PortOne 콘솔에서 이 URL을 웹훅 엔드포인트로 등록하고,
+	 * 발급된 시크릿을 PORTONE_WEBHOOK_SECRET 환경변수에 설정해야 합니다.
+	 * </p>
+	 *
+	 * @param webhookId        Svix 웹훅 식별자 헤더
+	 * @param webhookTimestamp Svix 타임스탬프 헤더 (Unix epoch 초)
+	 * @param webhookSignature Svix 서명 헤더
+	 * @param rawBody          요청 원문 body
+	 * @return 200 OK
+	 */
+	@PostMapping("/webhook")
+	public ResponseEntity<Void> webhook(@RequestHeader("webhook-id") String webhookId,
+		@RequestHeader("webhook-timestamp") String webhookTimestamp,
+		@RequestHeader("webhook-signature") String webhookSignature,
+		@RequestBody String rawBody)
+		throws Exception {
+
+		webhookVerifier.verify(webhookId, webhookTimestamp, webhookSignature, rawBody);
+
+		PortOneWebhookRequest request = objectMapper.readValue(rawBody, PortOneWebhookRequest.class);
+		paymentService.handleWebhook(request);
+		return ResponseEntity.ok().build();
 	}
 
 	/**

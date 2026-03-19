@@ -66,6 +66,9 @@ portone:
     store-id: ${PORTONE_STORE_ID}
     channel-key: ${PORTONE_CHANNELKEY}
     secret: ${PORTONE_API_SECRET:}
+    webhook-secret: ${PORTONE_WEBHOOK_SECRET:}
+    connect-timeout: 3000
+    read-timeout: 10000
 
 jwt:
   secret: ${JWT_SECRET}

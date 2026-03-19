@@ -14,6 +14,7 @@ import org.springframework.web.client.RestClientException;
 
 import com.sparta.cream.client.PortOneApiClient;
 import com.sparta.cream.domain.payment.dto.portone.PortOnePaymentResponse;
+import com.sparta.cream.domain.payment.dto.portone.PortOneWebhookRequest;
 import com.sparta.cream.domain.payment.dto.request.CompletePaymentRequest;
 import com.sparta.cream.domain.payment.dto.request.RefundPaymentRequest;
 import com.sparta.cream.domain.payment.dto.response.CompletePaymentResponse;
@@ -235,6 +236,51 @@ public class PaymentService {
 		} catch (RestClientException e) {
 			throw new BusinessException(PaymentErrorCode.PORTONE_API_ERROR);
 		}
+	}
+
+	/**
+	 * PortOne 웹훅을 처리합니다.
+	 * <p>
+	 * 결제 타임아웃 등으로 PAID_FAIL 상태가 된 결제를 PortOne에서 재조회하여
+	 * 실제로 결제가 완료됐다면 PAID_SUCCESS로 복구합니다.
+	 * </p>
+	 *
+	 * @param request PortOne이 전송한 웹훅 페이로드
+	 */
+	@Transactional
+	public void handleWebhook(PortOneWebhookRequest request) {
+		if (!"Transaction.Paid".equals(request.getType())) {
+			return;
+		}
+
+		String merchantUid = request.getData().getPaymentId();
+		Payment payment = paymentRepository.findByMerchantUid(merchantUid)
+			.orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
+
+		if (payment.getStatus() != PaymentStatus.PAID_FAIL && payment.getStatus() != PaymentStatus.PENDING) {
+			return;
+		}
+
+		PortOnePaymentResponse body = portOneApiClient.getPayment(merchantUid);
+		if (body == null) {
+			return;
+		}
+
+		BigDecimal total = new BigDecimal(body.getAmount().getTotal());
+		if (payment.getAmount().compareTo(total) != 0) {
+			return;
+		}
+
+		String method = body.getMethod().getType();
+		PaymentHistory success = payment.completePayment(request.getData().getTransactionId(), method, payment.getStatus());
+		paymentHistoryRepository.save(success);
+
+		eventPublisher.publishEvent(new PaymentCompletedEvent(
+			payment.getUser().getId(),
+			payment.getProductName(),
+			payment.getAmount().longValue(),
+			payment.getId()
+		));
 	}
 
 	/**
